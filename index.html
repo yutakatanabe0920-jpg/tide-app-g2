@@ -65,6 +65,20 @@ const WEATHER_MAP = {
 };
 function weatherInfo(code) { return WEATHER_MAP[code] || { label: "—", icon: "🌊" }; }
 
+// 月齢から月の満ち欠けアイコンを取得する関数
+function getMoonIcon(age) {
+  const a = Number(age);
+  if (isNaN(a)) return "🌑";
+  if (a < 1.5 || a >= 28.5) return "🌑"; // 新月
+  if (a < 6.5) return "🌒"; // 三日月
+  if (a < 8.5) return "🌓"; // 上弦
+  if (a < 13.5) return "🌔"; // 十三夜
+  if (a < 16.5) return "🌕"; // 満月
+  if (a < 21.5) return "🌖"; // 寝待月
+  if (a < 23.5) return "🌗"; // 下弦
+  return "🌘"; // 二十六夜
+}
+
 function windDirLabel(deg) {
   const dirs = ["北", "北北東", "北東", "東北東", "東", "東南東", "南東", "南南東", "南", "南南西", "南西", "西南西", "西", "西北西", "北西", "北北西"];
   return dirs[Math.round(deg / 22.5) % 16];
@@ -97,11 +111,10 @@ async function fetchJson(url) {
   throw lastErr || new Error("すべての取得方法が失敗しました");
 }
 
-/* ---------------- ツールチップ・インタラクション追加版のSVGチャート ---------------- */
+/* ---------------- グラフ描画（間隔を広げて重なり解消） ---------------- */
 function TideWindChart(props) {
   const [activeIndex, setActiveIndex] = useState(null);
   const data = props.data;
-  // ツールチップ表示用に上部(padT)の余白を増やしました
   const W = 840, H = 250, padL = 36, padR = 28, padT = 45, padB = 28;
   const innerW = W - padL - padR, innerH = H - padT - padB;
   if (!data || data.length === 0) return null;
@@ -124,7 +137,9 @@ function TideWindChart(props) {
   const windPath = windPts.map(function (p, i) { return (i === 0 ? "M" : "L") + p[0] + "," + p[1]; }).join(" ");
 
   const gridYs = [0, 0.25, 0.5, 0.75, 1].map(function (t) { return padT + innerH * t; });
-  const xTickEvery = 3;
+  
+  // 【重なり解消】間隔を「3」から「4時間ごと」に広げました
+  const xTickEvery = 4;
 
   return (
     <svg 
@@ -142,13 +157,11 @@ function TideWindChart(props) {
         return <line key={i} x1={padL} x2={W - padR} y1={gy} y2={gy} stroke={COLORS.line} strokeDasharray="2 4" />;
       })}
       
-      {/* 潮位エリア・ライン */}
       <path d={areaPath} fill="url(#tideFill)" />
       <path d={linePath} fill="none" stroke={COLORS.tide} strokeWidth="2" />
-      {/* 風速ライン */}
       {windPath ? <path d={windPath} fill="none" stroke={COLORS.wind} strokeWidth="2" /> : null}
 
-      {/* X軸の時刻：太字でサイズを大きくし、色を白っぽくして視認性を高めました */}
+      {/* X軸の時刻 */}
       {data.map(function (d, i) {
         return i % xTickEvery === 0 ? (
           <text key={i} x={x(i)} y={H - 8} fontSize="12" fill={COLORS.paper} fontWeight="bold" textAnchor="middle" className="mono">{d.time}</text>
@@ -170,28 +183,24 @@ function TideWindChart(props) {
          );
       })}
 
-      {/* ツールチップ（タップ・ホバーされた箇所に詳細を表示） */}
+      {/* ツールチップ */}
       {activeIndex !== null ? (function() {
          const d = data[activeIndex];
          const cx = x(activeIndex);
          const cyTide = yTide(d.cm);
-         // 画面端で見切れないようにアンカー位置を調整
          const anchor = cx < 100 ? "start" : cx > W - 100 ? "end" : "middle";
-         const bgW = 120;
+         // ツールチップ自体の幅も広げて文字溢れを防ぐ
+         const bgW = 145;
          const bgX = anchor === "middle" ? cx - bgW/2 : anchor === "start" ? cx + 6 : cx - bgW - 6;
          const textX = anchor === "middle" ? cx : anchor === "start" ? cx + 6 + bgW/2 : cx - 6 - bgW/2;
          const bgY = padT - 38;
 
          return (
            <g style={{ pointerEvents: "none" }}>
-             {/* 縦線ガイド */}
              <line x1={cx} x2={cx} y1={padT} y2={H - padB} stroke={COLORS.paper} strokeWidth="1" strokeDasharray="3 3" opacity="0.4" />
-             {/* 潮位ポイント */}
              <circle cx={cx} cy={cyTide} r={5} fill={COLORS.tide} stroke={COLORS.deepSea} strokeWidth="2" />
-             {/* 風速ポイント */}
              {d.wind != null ? <circle cx={cx} cy={yWind(d.wind)} r={4} fill={COLORS.wind} stroke={COLORS.deepSea} strokeWidth="2" /> : null}
              
-             {/* ツールチップ背景とテキスト */}
              <rect x={bgX} y={bgY} width={bgW} height="32" rx="6" fill={COLORS.panel} stroke={COLORS.line} />
              <text x={textX} y={bgY + 20} fill={COLORS.textMain} fontSize="12" textAnchor="middle" fontWeight="bold">
                {d.time} : {d.cm.toFixed(0)}cm {d.wind != null ? " / " + d.wind.toFixed(1) + "m" : ""}
@@ -371,13 +380,21 @@ function TideStation() {
 
       {selectedPort ? (
         <div style={{ padding: "0 16px 32px" }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: COLORS.panel, borderRadius: 12, padding: "10px 14px", marginBottom: 12, border: "1px solid " + COLORS.line }}>
+          
+          {/* 日付・月相エリア */}
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: COLORS.panel, borderRadius: 12, padding: "12px 14px", marginBottom: 12, border: "1px solid " + COLORS.line }}>
             <button onClick={function () { setDate(function (d) { return addDays(d, -1); }); }} style={navBtn}>◀</button>
             <div style={{ textAlign: "center" }}>
               <div style={{ fontSize: 15, fontWeight: 700 }}>
                 {dInfo.yy}年{dInfo.mm}月{dInfo.dd}日（{dInfo.wd}）{isToday ? <span style={{ color: COLORS.tide, fontSize: 11, marginLeft: 6 }}>今日</span> : null}
               </div>
-              {tide ? <div style={{ fontSize: 11, color: COLORS.textMuted, marginTop: 2 }}>{(tide.chart.moon && tide.chart.moon.title) || ""} ・ 月齢 {tide.chart.moon && tide.chart.moon.age}</div> : null}
+              {/* 月齢アイコンの追加 */}
+              {tide ? (
+                <div style={{ fontSize: 12, color: COLORS.textMuted, marginTop: 4, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+                  <span style={{ fontSize: 18 }}>{getMoonIcon(tide.chart.moon.age)}</span>
+                  <span>{(tide.chart.moon && tide.chart.moon.title) || ""} ・ 月齢 {tide.chart.moon && tide.chart.moon.age}</span>
+                </div>
+              ) : null}
             </div>
             <button onClick={function () { setDate(function (d) { return addDays(d, 1); }); }} style={navBtn}>▶</button>
           </div>
@@ -387,6 +404,15 @@ function TideStation() {
               <div style={{ fontSize: 11, color: COLORS.textMuted, marginBottom: 4 }}>選択中の漁港</div>
               <div style={{ fontSize: 18, fontWeight: 900 }}>{selectedPort.harbor_namej}</div>
               <div className="mono" style={{ fontSize: 11, color: COLORS.textMuted, marginTop: 6 }}>{selectedPort.latitude && selectedPort.latitude.toFixed(3)}°N / {selectedPort.longitude && selectedPort.longitude.toFixed(3)}°E</div>
+              
+              {/* 漁港マップの埋め込み（ダークトーン調に調整） */}
+              <div style={{ marginTop: 12, borderRadius: 8, overflow: "hidden", height: 120, border: "1px solid " + COLORS.line }}>
+                <iframe
+                  width="100%" height="100%" frameBorder="0" loading="lazy"
+                  src={"https://maps.google.com/maps?q=" + selectedPort.latitude + "," + selectedPort.longitude + "&t=m&z=11&output=embed"}
+                  style={{ border: 0, filter: "invert(90%) hue-rotate(180deg) contrast(85%)" }}
+                ></iframe>
+              </div>
               
               {currentReading ? (
                 <div style={{ marginTop: 14, display: "flex", alignItems: "baseline", gap: 8, background: "rgba(95,224,199,0.1)", padding: "12px", borderRadius: 8, border: "1px solid rgba(95,224,199,0.2)" }}>
@@ -410,7 +436,6 @@ function TideStation() {
           {!tideLoading && chartData.length > 0 ? (
             <div style={{ background: COLORS.panel, borderRadius: 12, border: "1px solid " + COLORS.line, padding: "16px 8px 8px", marginBottom: 14 }}>
               
-              {/* スクロール領域を明示的に指定 */}
               <div style={{ width: "100%", overflowX: "auto", overflowY: "hidden", WebkitOverflowScrolling: "touch", paddingBottom: "12px" }}>
                 <div style={{ width: 840, position: "relative" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", padding: "0 8px", marginBottom: 8 }}>
@@ -422,11 +447,11 @@ function TideStation() {
 
                   {weather ? (
                     <div style={{ display: "flex", justifyContent: "space-between", padding: "6px 28px 12px 36px" }}>
-                      {chartData.filter(function (_, i) { return i % 3 === 0; }).map(function (c) {
+                      {/* 天気アイコン側も4時間ごとの表示に修正 */}
+                      {chartData.filter(function (_, i) { return i % 4 === 0; }).map(function (c) {
                         return (
-                          <div key={c.time} style={{ textAlign: "center", width: 40 }}>
+                          <div key={c.time} style={{ textAlign: "center", width: 60 }}>
                             <div style={{ fontSize: 20 }}>{weatherInfo(c.wcode).icon}</div>
-                            {/* ここの時間表示も太字・白色にして強調 */}
                             <div className="mono" style={{ fontSize: 12, color: COLORS.paper, fontWeight: 700, margin: "4px 0" }}>{c.time}</div>
                             {c.temp != null ? <div className="mono" style={{ fontSize: 11, color: COLORS.textMuted }}>{c.temp.toFixed(0)}°</div> : null}
                           </div>
