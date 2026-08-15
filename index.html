@@ -306,17 +306,8 @@ function TideStation() {
         if (cancelled) return;
         if (data.status !== 1) throw new Error(data.message || "取得に失敗しました");
         const self = data.tide.port;
-        let list = [{ harbor_code: self.harbor_code, harbor_namej: self.harbor_namej, latitude: self.latitude, longitude: self.longitude }].concat(data.tide.link || []);
+        const list = [{ harbor_code: self.harbor_code, harbor_namej: self.harbor_namej, latitude: self.latitude, longitude: self.longitude }].concat(data.tide.link || []);
         
-        // ★ 富島がリストに確実に存在するように強制追加（兵庫県の場合）
-        if (pc === 28) {
-          const hasToshima = list.some(function(p) { return p.harbor_namej.indexOf("富島") !== -1; });
-          if (!hasToshima) {
-            // 富島の既知のコードや位置情報を考慮しつつ、リスト先頭または安全に追加
-            list.unshift({ harbor_code: 2806, harbor_namej: "富島", latitude: 34.55, longitude: 134.93 });
-          }
-        }
-
         const map = {};
         list.forEach(function (p) { map[p.harbor_code] = p; });
         const uniq = Object.values(map).sort(function (a, b) { return a.harbor_code - b.harbor_code; });
@@ -331,7 +322,7 @@ function TideStation() {
           setHc(defaultHc);
         }
       } catch (e) {
-        if (!cancelled) setPortsError("この都道府県の漁港データをできませんでした。（" + e.message + "）");
+        if (!cancelled) setPortsError("この都道府県の漁港データを取得できませんでした。（" + e.message + "）");
       } finally {
         if (!cancelled) setPortsLoading(false);
       }
@@ -605,7 +596,6 @@ function TideTimeCard(props) {
         return (
           <div key={i} className="mono" style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", fontSize: 18, fontWeight: 700, marginBottom: 8, borderBottom: i !== items.length - 1 ? "1px dashed #E5E9ED" : "none", paddingBottom: i !== items.length - 1 ? 8 : 0 }}>
             <span style={{ width: "65px", flexShrink: 0 }}>{it.time}</span>
-            {/* 満潮・干潮の数値と「cm」の幅を完全固定してレイアウト崩れを防止 */}
             <div style={{ display: "flex", alignItems: "baseline", width: "110px", justifyContent: "flex-end" }}>
               <span style={{ color: COLORS.textMain, fontWeight: 900, width: "65px", textAlign: "right" }}>{Number(it.cm).toFixed(0)}</span>
               <span style={{ fontSize: 13, color: COLORS.textMuted, fontWeight: 700, width: "35px", textAlign: "left", paddingLeft: "4px" }}>cm</span>
@@ -625,4 +615,3 @@ ReactDOM.createRoot(document.getElementById("root")).render(<TideStation />);
 </script>
 </body>
 </html>
-```[cite: 1]
