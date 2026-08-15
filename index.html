@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>潮見台 / TIDE STATION（実データ版）</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=JetBrains+Mono:wght@400;500;700&display=swap');
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0A1F2E; font-family: 'Noto Sans JP','Hiragino Sans',sans-serif; }
+  .mono { font-family: 'JetBrains Mono', monospace; }
+  select { -webkit-appearance:none; appearance:none; }
+  ::-webkit-scrollbar { height: 6px; }
+  ::-webkit-scrollbar-thumb { background: #2A4A63; border-radius: 4px; }
+</style>
+<!-- React / ReactDOM -->
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<!-- Babel -->
+<script crossorigin src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body>
+<div id="root">
+  <div style="padding:24px;color:#7FA0AC;font-family:sans-serif;font-size:13px;">読み込み中…（このまま変わらない場合はエラーです。下に表示されます）</div>
+</div>
+<div id="error-box" style="display:none;margin:16px;padding:14px;background:rgba(255,107,94,0.1);border:1px solid #FF6B5E;border-radius:8px;color:#FF6B5E;font-family:monospace;font-size:12px;white-space:pre-wrap;"></div>
+<script>
+  window.addEventListener("error", function (e) {
+    var box = document.getElementById("error-box");
+    box.style.display = "block";
+    var msg = (e.message || "") + "\n" + (e.error ? (e.error.stack || "") : "");
+    box.textContent = "エラーが発生しました:\n" + msg;
+  });
+</script>
+
+<script type="text/babel">
+const { useState, useEffect, useMemo, useRef } = React;
+
+const COLORS = {
+  deepSea: "#0A1F2E", panel: "#102B3F", line: "#2A4A63",
+  tide: "#5FE0C7", tideFill1: "rgba(95,224,199,0.35)", tideFill2: "rgba(95,224,199,0.02)",
+  wind: "#E8A33D", paper: "#EDE7D9", textMain: "#EAF3F2", textMuted: "#7FA0AC",
+  flood: "#FF8A72", edd: "#6FC1FF", danger: "#FF6B5E",
+};
+
+const REGIONS = [
+  { name: "北海道・東北", prefs: [{ pc: 1, name: "北海道" }, { pc: 2, name: "青森県" }, { pc: 3, name: "岩手県" }, { pc: 4, name: "宮城県" }, { pc: 5, name: "秋田県" }, { pc: 6, name: "山形県" }, { pc: 7, name: "福島県" }] },
+  { name: "関東", prefs: [{ pc: 8, name: "茨城県" }, { pc: 12, name: "千葉県" }, { pc: 13, name: "東京都" }, { pc: 14, name: "神奈川県" }] },
+  { name: "北陸・甲信越", prefs: [{ pc: 15, name: "新潟県" }, { pc: 16, name: "富山県" }, { pc: 17, name: "石川県" }, { pc: 18, name: "福井県" }] },
+  { name: "東海", prefs: [{ pc: 22, name: "静岡県" }, { pc: 23, name: "愛知県" }, { pc: 24, name: "三重県" }] },
+  { name: "近畿", prefs: [{ pc: 26, name: "京都府" }, { pc: 27, name: "大阪府" }, { pc: 28, name: "兵庫県（淡路島含む）" }, { pc: 30, name: "和歌山県" }] },
+  { name: "中国", prefs: [{ pc: 31, name: "鳥取県" }, { pc: 32, name: "島根県" }, { pc: 33, name: "岡山県" }, { pc: 34, name: "広島県" }, { pc: 35, name: "山口県" }] },
+  { name: "四国", prefs: [{ pc: 36, name: "徳島県" }, { pc: 37, name: "香川県" }, { pc: 38, name: "愛媛県" }, { pc: 39, name: "高知県" }] },
+  { name: "九州・沖縄", prefs: [{ pc: 40, name: "福岡県" }, { pc: 41, name: "佐賀県" }, { pc: 42, name: "長崎県" }, { pc: 43, name: "熊本県" }, { pc: 44, name: "大分県" }, { pc: 45, name: "宮崎県" }, { pc: 46, name: "鹿児島県" }, { pc: 47, name: "沖縄県" }] },
+];
+
+const WEATHER_MAP = {
+  0: { label: "快晴", icon: "☀️" }, 1: { label: "晴れ", icon: "🌤️" }, 2: { label: "薄曇り", icon: "⛅" }, 3: { label: "曇り", icon: "☁️" },
+  45: { label: "霧", icon: "🌫️" }, 48: { label: "霧氷", icon: "🌫️" },
+  51: { label: "小雨", icon: "🌦️" }, 53: { label: "雨", icon: "🌦️" }, 55: { label: "強い霧雨", icon: "🌧️" },
+  61: { label: "雨", icon: "🌧️" }, 63: { label: "雨", icon: "🌧️" }, 65: { label: "大雨", icon: "🌧️" },
+  71: { label: "雪", icon: "🌨️" }, 73: { label: "雪", icon: "🌨️" }, 75: { label: "大雪", icon: "❄️" },
+  80: { label: "にわか雨", icon: "🌦️" }, 81: { label: "にわか雨", icon: "🌦️" }, 82: { label: "強いにわか雨", icon: "⛈️" },
+  95: { label: "雷雨", icon: "⛈️" }, 96: { label: "雷雨", icon: "⛈️" }, 99: { label: "激しい雷雨", icon: "⛈️" },
+};
+function weatherInfo(code) { return WEATHER_MAP[code] || { label: "—", icon: "🌊" }; }
+
+function windDirLabel(deg) {
+  const dirs = ["北", "北北東", "北東", "東北東", "東", "東南東", "南東", "南南東", "南", "南南西", "南西", "西南西", "西", "西北西", "北西", "北北西"];
+  return dirs[Math.round(deg / 22.5) % 16];
+}
+
+function fmtDate(d) {
+  const yy = d.getFullYear(), mm = d.getMonth() + 1, dd = d.getDate();
+  const wd = ["日", "月", "火", "水", "木", "金", "土"][d.getDay()];
+  return { yy, mm, dd, wd, key: `${yy}-${String(mm).padStart(2, "0")}-${String(dd).padStart(2, "0")}` };
+}
+function addDays(d, n) { const nd = new Date(d); nd.setDate(nd.getDate() + n); return nd; }
+
+async function fetchJson(url) {
+  const attempts = [
+    function () { return fetch(url); },
+    function () { return fetch("https://corsproxy.io/?url=" + encodeURIComponent(url)); },
+    function () { return fetch("https://api.codetabs.com/v1/proxy?quest=" + encodeURIComponent(url)); },
+    function () { return fetch("https://api.allorigins.win/raw?url=" + encodeURIComponent(url)); },
+  ];
+  let lastErr = null;
+  for (const attempt of attempts) {
+    try {
+      const res = await attempt();
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return await res.json();
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr || new Error("すべての取得方法が失敗しました");
+}
+
+/* ---------------- ツールチップ・インタラクション追加版のSVGチャート ---------------- */
+function TideWindChart(props) {
+  const [activeIndex, setActiveIndex] = useState(null);
+  const data = props.data;
+  // ツールチップ表示用に上部(padT)の余白を増やしました
+  const W = 840, H = 250, padL = 36, padR = 28, padT = 45, padB = 28;
+  const innerW = W - padL - padR, innerH = H - padT - padB;
+  if (!data || data.length === 0) return null;
+
+  const cms = data.map(function (d) { return d.cm; });
+  const winds = data.filter(function (d) { return d.wind != null; }).map(function (d) { return d.wind; });
+  const minCm = Math.min.apply(null, cms), maxCm = Math.max.apply(null, cms);
+  const minWind = winds.length ? Math.min(0, Math.min.apply(null, winds)) : 0;
+  const maxWind = winds.length ? Math.max.apply(null, winds) : 10;
+
+  function x(i) { return padL + (i / (data.length - 1)) * innerW; }
+  function yTide(v) { return padT + innerH - ((v - minCm) / Math.max(1, maxCm - minCm)) * innerH; }
+  function yWind(v) { return padT + innerH - ((v - minWind) / Math.max(1, maxWind - minWind)) * innerH; }
+
+  const tidePoints = data.map(function (d, i) { return [x(i), yTide(d.cm)]; });
+  const areaPath = "M" + padL + "," + (padT + innerH) + " " + tidePoints.map(function (p) { return "L" + p[0] + "," + p[1]; }).join(" ") + " L" + x(data.length - 1) + "," + (padT + innerH) + " Z";
+  const linePath = tidePoints.map(function (p, i) { return (i === 0 ? "M" : "L") + p[0] + "," + p[1]; }).join(" ");
+
+  const windPts = data.map(function (d, i) { return d.wind == null ? null : [x(i), yWind(d.wind)]; }).filter(function (p) { return p; });
+  const windPath = windPts.map(function (p, i) { return (i === 0 ? "M" : "L") + p[0] + "," + p[1]; }).join(" ");
+
+  const gridYs = [0, 0.25, 0.5, 0.75, 1].map(function (t) { return padT + innerH * t; });
+  const xTickEvery = 3;
+
+  return (
+    <svg 
+      viewBox={"0 0 " + W + " " + H} width={W} height={H} 
+      style={{ display: "block", touchAction: "pan-x pan-y" }} 
+      onMouseLeave={function() { setActiveIndex(null); }}
+    >
+      <defs>
+        <linearGradient id="tideFill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={COLORS.tideFill1} />
+          <stop offset="100%" stopColor={COLORS.tideFill2} />
+        </linearGradient>
+      </defs>
+      {gridYs.map(function (gy, i) {
+        return <line key={i} x1={padL} x2={W - padR} y1={gy} y2={gy} stroke={COLORS.line} strokeDasharray="2 4" />;
+      })}
+      
+      {/* 潮位エリア・ライン */}
+      <path d={areaPath} fill="url(#tideFill)" />
+      <path d={linePath} fill="none" stroke={COLORS.tide} strokeWidth="2" />
+      {/* 風速ライン */}
+      {windPath ? <path d={windPath} fill="none" stroke={COLORS.wind} strokeWidth="2" /> : null}
+
+      {/* X軸の時刻：太字でサイズを大きくし、色を白っぽくして視認性を高めました */}
+      {data.map(function (d, i) {
+        return i % xTickEvery === 0 ? (
+          <text key={i} x={x(i)} y={H - 8} fontSize="12" fill={COLORS.paper} fontWeight="bold" textAnchor="middle" className="mono">{d.time}</text>
+        ) : null;
+      })}
+
+      <text x={padL} y={padT - 6} fontSize="10" fill={COLORS.textMuted} className="mono">{maxCm.toFixed(0)}cm</text>
+      <text x={padL} y={H - padB - 8} fontSize="10" fill={COLORS.textMuted} className="mono">{minCm.toFixed(0)}cm</text>
+
+      {/* インタラクション用の透明ヒットエリア */}
+      {data.map(function (d, i) {
+         const cx = x(i);
+         const w = innerW / (data.length - 1);
+         return (
+           <rect key={"hit_"+i} x={cx - w/2} y={padT} width={w} height={innerH} 
+                 fill="transparent" 
+                 onMouseEnter={function() { setActiveIndex(i); }}
+                 onTouchStart={function() { setActiveIndex(i); }} />
+         );
+      })}
+
+      {/* ツールチップ（タップ・ホバーされた箇所に詳細を表示） */}
+      {activeIndex !== null ? (function() {
+         const d = data[activeIndex];
+         const cx = x(activeIndex);
+         const cyTide = yTide(d.cm);
+         // 画面端で見切れないようにアンカー位置を調整
+         const anchor = cx < 100 ? "start" : cx > W - 100 ? "end" : "middle";
+         const bgW = 120;
+         const bgX = anchor === "middle" ? cx - bgW/2 : anchor === "start" ? cx + 6 : cx - bgW - 6;
+         const textX = anchor === "middle" ? cx : anchor === "start" ? cx + 6 + bgW/2 : cx - 6 - bgW/2;
+         const bgY = padT - 38;
+
+         return (
+           <g style={{ pointerEvents: "none" }}>
+             {/* 縦線ガイド */}
+             <line x1={cx} x2={cx} y1={padT} y2={H - padB} stroke={COLORS.paper} strokeWidth="1" strokeDasharray="3 3" opacity="0.4" />
+             {/* 潮位ポイント */}
+             <circle cx={cx} cy={cyTide} r={5} fill={COLORS.tide} stroke={COLORS.deepSea} strokeWidth="2" />
+             {/* 風速ポイント */}
+             {d.wind != null ? <circle cx={cx} cy={yWind(d.wind)} r={4} fill={COLORS.wind} stroke={COLORS.deepSea} strokeWidth="2" /> : null}
+             
+             {/* ツールチップ背景とテキスト */}
+             <rect x={bgX} y={bgY} width={bgW} height="32" rx="6" fill={COLORS.panel} stroke={COLORS.line} />
+             <text x={textX} y={bgY + 20} fill={COLORS.textMain} fontSize="12" textAnchor="middle" fontWeight="bold">
+               {d.time} : {d.cm.toFixed(0)}cm {d.wind != null ? " / " + d.wind.toFixed(1) + "m" : ""}
+             </text>
+           </g>
+         );
+      })() : null}
+    </svg>
+  );
+}
+
+function TideStation() {
+  const [regionIdx, setRegionIdx] = useState(0);
+  const [pc, setPc] = useState(45);
+  const [ports, setPorts] = useState([]);
+  const [portsLoading, setPortsLoading] = useState(false);
+  const [portsError, setPortsError] = useState(null);
+  const [hc, setHc] = useState(null);
+  const [date, setDate] = useState(new Date());
+
+  const [tide, setTide] = useState(null);
+  const [tideLoading, setTideLoading] = useState(false);
+  const [tideError, setTideError] = useState(null);
+
+  const [weather, setWeather] = useState(null);
+  const [weatherLoading, setWeatherLoading] = useState(false);
+
+  const reqId = useRef(0);
+
+  useEffect(function () {
+    let cancelled = false;
+    async function loadPorts() {
+      setPortsLoading(true); setPortsError(null); setPorts([]); setHc(null);
+      try {
+        const d = fmtDate(new Date());
+        const url = "https://api.tide736.net/get_tide.php?pc=" + pc + "&hc=1&yr=" + d.yy + "&mn=" + d.mm + "&dy=" + d.dd + "&rg=day";
+        const data = await fetchJson(url);
+        if (cancelled) return;
+        if (data.status !== 1) throw new Error(data.message || "取得に失敗しました");
+        const self = data.tide.port;
+        const list = [{ harbor_code: self.harbor_code, harbor_namej: self.harbor_namej, latitude: self.latitude, longitude: self.longitude }].concat(data.tide.link || []);
+        const map = {};
+        list.forEach(function (p) { map[p.harbor_code] = p; });
+        const uniq = Object.values(map).sort(function (a, b) { return a.harbor_code - b.harbor_code; });
+        setPorts(uniq);
+        if (uniq.length) setHc(uniq[0].harbor_code);
+      } catch (e) {
+        if (!cancelled) setPortsError("この都道府県の漁港データを取得できませんでした。（" + e.message + "）");
+      } finally {
+        if (!cancelled) setPortsLoading(false);
+      }
+    }
+    loadPorts();
+    return function () { cancelled = true; };
+  }, [pc]);
+
+  const selectedPort = useMemo(function () {
+    return ports.find(function (p) { return p.harbor_code === hc; }) || null;
+  }, [ports, hc]);
+
+  useEffect(function () {
+    if (!hc) return;
+    let cancelled = false;
+    const myReq = ++reqId.current;
+    async function loadTide() {
+      setTideLoading(true); setTideError(null);
+      try {
+        const d = fmtDate(date);
+        const url = "https://api.tide736.net/get_tide.php?pc=" + pc + "&hc=" + hc + "&yr=" + d.yy + "&mn=" + d.mm + "&dy=" + d.dd + "&rg=day";
+        const data = await fetchJson(url);
+        if (cancelled || myReq !== reqId.current) return;
+        if (data.status !== 1) throw new Error(data.message);
+        const chart = data.tide.chart[d.key];
+        if (!chart) throw new Error("no data");
+        setTide({ port: data.tide.port, chart: chart });
+      } catch (e) {
+        if (!cancelled) setTideError("潮汐データを取得できませんでした。（" + e.message + "）");
+      } finally {
+        if (!cancelled) setTideLoading(false);
+      }
+    }
+    loadTide();
+    return function () { cancelled = true; };
+  }, [pc, hc, date]);
+
+  useEffect(function () {
+    if (!selectedPort) return;
+    let cancelled = false;
+    async function loadWeather() {
+      setWeatherLoading(true);
+      try {
+        const d = fmtDate(date);
+        const url = "https://api.open-meteo.com/v1/forecast?latitude=" + selectedPort.latitude + "&longitude=" + selectedPort.longitude + "&hourly=temperature_2m,windspeed_10m,winddirection_10m,weathercode&timezone=Asia%2FTokyo&windspeed_unit=ms&start_date=" + d.key + "&end_date=" + d.key;
+        const data = await fetchJson(url);
+        if (cancelled) return;
+        if (!data.hourly) throw new Error("no weather");
+        setWeather(data.hourly);
+      } catch (e) {
+        if (!cancelled) setWeather(null);
+      } finally {
+        if (!cancelled) setWeatherLoading(false);
+      }
+    }
+    loadWeather();
+    return function () { cancelled = true; };
+  }, [selectedPort, date]);
+
+  const chartData = useMemo(function () {
+    if (!tide) return [];
+    const points = tide.chart.tide || [];
+    return points.map(function (p) {
+      const hh = p.time.slice(0, 2);
+      let wind = null, wdir = null, wcode = null, temp = null;
+      if (weather) {
+        const idx = weather.time.findIndex(function (t) { return t.slice(11, 13) === hh; });
+        if (idx >= 0) { wind = weather.windspeed_10m[idx]; wdir = weather.winddirection_10m[idx]; wcode = weather.weathercode[idx]; temp = weather.temperature_2m[idx]; }
+      }
+      return { time: p.time, cm: p.cm, wind: wind, wdir: wdir, wcode: wcode, temp: temp };
+    });
+  }, [tide, weather]);
+
+  const dInfo = fmtDate(date);
+  const isToday = dInfo.key === fmtDate(new Date()).key;
+
+  const currentReading = useMemo(function () {
+    if (chartData.length === 0) return null;
+    const nowH = new Date().getHours();
+    let closest = chartData[0], best = 999;
+    for (const c of chartData) {
+      const h = parseInt(c.time.slice(0, 2), 10);
+      const diff = Math.abs(h - nowH);
+      if (diff < best) { best = diff; closest = c; }
+    }
+    return closest;
+  }, [chartData]);
+
+  const minCm = chartData.length ? Math.min.apply(null, chartData.map(function (c) { return c.cm; })) : 0;
+  const maxCm = chartData.length ? Math.max.apply(null, chartData.map(function (c) { return c.cm; })) : 200;
+  const gaugeRatio = currentReading ? (currentReading.cm - minCm) / Math.max(1, maxCm - minCm) : 0;
+  const activePrefs = REGIONS[regionIdx].prefs;
+
+  return (
+    <div style={{ background: COLORS.deepSea, minHeight: "100vh", color: COLORS.textMain }}>
+      <div style={{ padding: "20px 16px 12px", borderBottom: "1px solid " + COLORS.line }}>
+        <div className="mono" style={{ fontSize: 11, letterSpacing: 3, color: COLORS.tide, marginBottom: 4 }}>TIDE STATION — 潮汐観測所（実データ版）</div>
+        <div style={{ fontSize: 22, fontWeight: 900, letterSpacing: 1 }}>潮見台</div>
+        <div style={{ fontSize: 12, color: COLORS.textMuted, marginTop: 2 }}>漁港ごとの潮位・天気・風速をひと目で</div>
+      </div>
+
+      <div style={{ display: "flex", gap: 6, overflowX: "auto", padding: "12px 16px 8px" }}>
+        {REGIONS.map(function (r, i) {
+          return (
+            <button key={r.name} onClick={function () { setRegionIdx(i); setPc(r.prefs[0].pc); }}
+              style={{ flexShrink: 0, padding: "6px 12px", borderRadius: 999, fontSize: 12, fontWeight: 500,
+                border: "1px solid " + (i === regionIdx ? COLORS.tide : COLORS.line),
+                background: i === regionIdx ? "rgba(95,224,199,0.12)" : "transparent",
+                color: i === regionIdx ? COLORS.tide : COLORS.textMuted }}>
+              {r.name}
+            </button>
+          );
+        })}
+      </div>
+
+      <div style={{ display: "flex", gap: 8, padding: "0 16px 16px" }}>
+        <select value={pc} onChange={function (e) { setPc(Number(e.target.value)); }}
+          style={{ flex: 1, background: COLORS.panel, color: COLORS.textMain, border: "1px solid " + COLORS.line, borderRadius: 8, padding: "10px 12px", fontSize: 13 }}>
+          {activePrefs.map(function (p) { return <option key={p.pc} value={p.pc}>{p.name}</option>; })}
+        </select>
+        <select value={hc || ""} onChange={function (e) { setHc(Number(e.target.value)); }} disabled={portsLoading || ports.length === 0}
+          style={{ flex: 1.4, background: COLORS.panel, color: COLORS.textMain, border: "1px solid " + COLORS.line, borderRadius: 8, padding: "10px 12px", fontSize: 13 }}>
+          {portsLoading ? <option>読み込み中…</option> : null}
+          {!portsLoading ? ports.map(function (p) { return <option key={p.harbor_code} value={p.harbor_code}>{p.harbor_namej}</option>; }) : null}
+        </select>
+      </div>
+
+      {portsError ? <div style={{ margin: "0 16px 16px", padding: 12, background: "rgba(255,107,94,0.1)", border: "1px solid " + COLORS.danger, borderRadius: 8, fontSize: 12, color: COLORS.danger }}>{portsError}</div> : null}
+
+      {selectedPort ? (
+        <div style={{ padding: "0 16px 32px" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: COLORS.panel, borderRadius: 12, padding: "10px 14px", marginBottom: 12, border: "1px solid " + COLORS.line }}>
+            <button onClick={function () { setDate(function (d) { return addDays(d, -1); }); }} style={navBtn}>◀</button>
+            <div style={{ textAlign: "center" }}>
+              <div style={{ fontSize: 15, fontWeight: 700 }}>
+                {dInfo.yy}年{dInfo.mm}月{dInfo.dd}日（{dInfo.wd}）{isToday ? <span style={{ color: COLORS.tide, fontSize: 11, marginLeft: 6 }}>今日</span> : null}
+              </div>
+              {tide ? <div style={{ fontSize: 11, color: COLORS.textMuted, marginTop: 2 }}>{(tide.chart.moon && tide.chart.moon.title) || ""} ・ 月齢 {tide.chart.moon && tide.chart.moon.age}</div> : null}
+            </div>
+            <button onClick={function () { setDate(function (d) { return addDays(d, 1); }); }} style={navBtn}>▶</button>
+          </div>
+
+          <div style={{ display: "flex", gap: 12, marginBottom: 14 }}>
+            <div style={{ flex: 1, background: COLORS.panel, borderRadius: 12, padding: 16, border: "1px solid " + COLORS.line }}>
+              <div style={{ fontSize: 11, color: COLORS.textMuted, marginBottom: 4 }}>選択中の漁港</div>
+              <div style={{ fontSize: 18, fontWeight: 900 }}>{selectedPort.harbor_namej}</div>
+              <div className="mono" style={{ fontSize: 11, color: COLORS.textMuted, marginTop: 6 }}>{selectedPort.latitude && selectedPort.latitude.toFixed(3)}°N / {selectedPort.longitude && selectedPort.longitude.toFixed(3)}°E</div>
+              
+              {currentReading ? (
+                <div style={{ marginTop: 14, display: "flex", alignItems: "baseline", gap: 8, background: "rgba(95,224,199,0.1)", padding: "12px", borderRadius: 8, border: "1px solid rgba(95,224,199,0.2)" }}>
+                  <span className="mono" style={{ fontSize: 36, fontWeight: 900, color: COLORS.tide }}>{currentReading.cm.toFixed(0)}</span>
+                  <span style={{ fontSize: 13, color: COLORS.textMuted }}>cm（{isToday ? "現在潮位" : "同時刻の潮位"}）</span>
+                </div>
+              ) : null}
+            </div>
+            <div style={{ width: 64, background: COLORS.panel, borderRadius: 12, border: "1px solid " + COLORS.line, padding: "10px 0", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "space-between" }}>
+              <span style={{ fontSize: 9, color: COLORS.textMuted }}>満</span>
+              <div style={{ position: "relative", width: 14, height: 130, background: COLORS.deepSea, borderRadius: 7, overflow: "hidden", border: "1px solid " + COLORS.line }}>
+                <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: Math.min(100, Math.max(4, gaugeRatio * 100)) + "%", background: "linear-gradient(180deg, " + COLORS.tide + ", #1c6e5f)", transition: "height .4s ease" }} />
+              </div>
+              <span style={{ fontSize: 9, color: COLORS.textMuted }}>干</span>
+            </div>
+          </div>
+
+          {tideLoading ? <div style={loadingBox}>潮汐データを読み込み中…</div> : null}
+          {tideError ? <div style={errorBox}>{tideError}</div> : null}
+
+          {!tideLoading && chartData.length > 0 ? (
+            <div style={{ background: COLORS.panel, borderRadius: 12, border: "1px solid " + COLORS.line, padding: "16px 8px 8px", marginBottom: 14 }}>
+              
+              {/* スクロール領域を明示的に指定 */}
+              <div style={{ width: "100%", overflowX: "auto", overflowY: "hidden", WebkitOverflowScrolling: "touch", paddingBottom: "12px" }}>
+                <div style={{ width: 840, position: "relative" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", padding: "0 8px", marginBottom: 8 }}>
+                    <LegendDot color={COLORS.tide} label="潮位 (cm)" />
+                    <LegendDot color={COLORS.wind} label="風速 (m/s)" />
+                  </div>
+                  
+                  <TideWindChart data={chartData} />
+
+                  {weather ? (
+                    <div style={{ display: "flex", justifyContent: "space-between", padding: "6px 28px 12px 36px" }}>
+                      {chartData.filter(function (_, i) { return i % 3 === 0; }).map(function (c) {
+                        return (
+                          <div key={c.time} style={{ textAlign: "center", width: 40 }}>
+                            <div style={{ fontSize: 20 }}>{weatherInfo(c.wcode).icon}</div>
+                            {/* ここの時間表示も太字・白色にして強調 */}
+                            <div className="mono" style={{ fontSize: 12, color: COLORS.paper, fontWeight: 700, margin: "4px 0" }}>{c.time}</div>
+                            {c.temp != null ? <div className="mono" style={{ fontSize: 11, color: COLORS.textMuted }}>{c.temp.toFixed(0)}°</div> : null}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+
+              {weatherLoading ? <div style={{ fontSize: 11, color: COLORS.textMuted, padding: "4px 14px 10px" }}>天気データを読み込み中…</div> : null}
+            </div>
+          ) : null}
+
+          {tide ? (
+            <div style={{ display: "flex", gap: 10, marginBottom: 14 }}>
+              <TideTimeCard title="満潮" color={COLORS.flood} items={tide.chart.flood} />
+              <TideTimeCard title="干潮" color={COLORS.edd} items={tide.chart.edd} />
+            </div>
+          ) : null}
+
+          {currentReading && currentReading.wind != null ? (
+            <div style={{ display: "flex", gap: 10, background: COLORS.panel, borderRadius: 12, border: "1px solid " + COLORS.line, padding: 14 }}>
+              <div style={{ fontSize: 24 }}>{weatherInfo(currentReading.wcode).icon}</div>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 700 }}>{weatherInfo(currentReading.wcode).label}</div>
+                <div className="mono" style={{ fontSize: 12, color: COLORS.textMuted }}>風速 {currentReading.wind && currentReading.wind.toFixed(1)}m/s（{windDirLabel(currentReading.wdir)}風）・ 気温 {currentReading.temp && currentReading.temp.toFixed(0)}℃</div>
+              </div>
+            </div>
+          ) : null}
+
+          <div style={{ fontSize: 10, color: COLORS.textMuted, marginTop: 18, lineHeight: 1.6 }}>
+            潮汐データ: tide736.net（海上保安庁データを基に算出／航海用ではありません）<br />
+            天気・風速データ: Open-Meteo<br />
+            表示内容は参考値です。実際の海況とは異なる場合があります。
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function LegendDot(props) {
+  return <div style={{ display: "flex", alignItems: "center", gap: 6 }}><span style={{ width: 8, height: 8, borderRadius: 99, background: props.color, display: "inline-block" }} /><span style={{ fontSize: 11, color: COLORS.textMuted }}>{props.label}</span></div>;
+}
+function TideTimeCard(props) {
+  const title = props.title, color = props.color, items = props.items;
+  return (
+    <div style={{ flex: 1, background: COLORS.panel, borderRadius: 12, border: "1px solid " + COLORS.line, padding: 12 }}>
+      <div style={{ fontSize: 11, color: color, fontWeight: 700, marginBottom: 6 }}>{title}</div>
+      {(!items || items.length === 0) ? <div style={{ fontSize: 11, color: COLORS.textMuted }}>データなし</div> : null}
+      {items ? items.map(function (it, i) {
+        return (
+          <div key={i} className="mono" style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 3 }}>
+            <span>{it.time}</span><span style={{ color: COLORS.textMuted }}>{Number(it.cm).toFixed(0)}cm</span>
+          </div>
+        );
+      }) : null}
+    </div>
+  );
+}
+
+const navBtn = { background: "transparent", border: "none", color: COLORS.tide, fontSize: 16, padding: "6px 10px", cursor: "pointer" };
+const loadingBox = { padding: 16, textAlign: "center", fontSize: 12, color: COLORS.textMuted, background: COLORS.panel, borderRadius: 12, border: "1px solid " + COLORS.line, marginBottom: 14 };
+const errorBox = { padding: 16, textAlign: "center", fontSize: 12, color: COLORS.danger, background: "rgba(255,107,94,0.08)", borderRadius: 12, border: "1px solid " + COLORS.danger, marginBottom: 14 };
+
+ReactDOM.createRoot(document.getElementById("root")).render(<TideStation />);
+</script>
+</body>
+</html>
