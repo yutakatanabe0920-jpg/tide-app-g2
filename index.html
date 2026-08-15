@@ -589,16 +589,16 @@ function LegendDot(props) {
 function TideTimeCard(props) {
   const title = props.title, color = props.color, items = props.items;
   return (
-    <div style={{ flex: 1, background: COLORS.panel, borderRadius: 16, border: "1px solid " + COLORS.line, padding: "20px 24px", boxShadow: "0 4px 12px rgba(0,0,0,0.03)" }}>
+    <div style={{ flex: 1, background: COLORS.panel, borderRadius: 16, border: "1px solid " + COLORS.line, padding: "20px 20px", boxShadow: "0 4px 12px rgba(0,0,0,0.03)", minWidth: 0 }}>
       <div style={{ fontSize: 18, color: color, fontWeight: 900, marginBottom: 12 }}>{title}</div>
       {(!items || items.length === 0) ? <div style={{ fontSize: 15, color: COLORS.textMuted }}>データなし</div> : null}
       {items ? items.map(function (it, i) {
         return (
-          <div key={i} className="mono" style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", fontSize: 18, fontWeight: 700, marginBottom: 8, borderBottom: i !== items.length - 1 ? "1px dashed #E5E9ED" : "none", paddingBottom: i !== items.length - 1 ? 8 : 0 }}>
-            <span style={{ width: "65px", flexShrink: 0 }}>{it.time}</span>
-            <div style={{ display: "flex", alignItems: "baseline", width: "110px", justifyContent: "flex-end" }}>
-              <span style={{ color: COLORS.textMain, fontWeight: 900, width: "65px", textAlign: "right" }}>{Number(it.cm).toFixed(0)}</span>
-              <span style={{ fontSize: 13, color: COLORS.textMuted, fontWeight: 700, width: "35px", textAlign: "left", paddingLeft: "4px" }}>cm</span>
+          <div key={i} className="mono" style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", fontSize: 16, fontWeight: 700, marginBottom: 8, borderBottom: i !== items.length - 1 ? "1px dashed #E5E9ED" : "none", paddingBottom: i !== items.length - 1 ? 8 : 0 }}>
+            <span style={{ width: "55px", flexShrink: 0 }}>{it.time}</span>
+            <div style={{ display: "flex", alignItems: "baseline", width: "95px", justifyContent: "flex-end", flexShrink: 0 }}>
+              <span style={{ color: COLORS.textMain, fontWeight: 900, width: "55px", textAlign: "right" }}>{Number(it.cm).toFixed(0)}</span>
+              <span style={{ fontSize: 13, color: COLORS.textMuted, fontWeight: 700, width: "30px", textAlign: "left", paddingLeft: "2px" }}>cm</span>
             </div>
           </div>
         );
